@@ -1,0 +1,88 @@
+[project]
+name = "claude-code-production-playbook"
+version = "0.1.0"
+description = "Working rules, guard hooks and CI gates for running Claude Code on production systems"
+readme = "README.md"
+license = "MIT"
+# One minor version, so local and CI resolve identically.
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "ruff==0.16.3",
+    "mypy==2.3.1",
+    "pytest==9.1.1",
+    "pytest-cov==7.1.0",
+    "pre-commit==4.6.2",
+    "pip-audit==2.10.1",
+]
+
+[tool.uv]
+# Nothing here is distributed as a wheel; tests import from the source tree
+# through pytest's pythonpath, so no build backend is needed.
+package = false
+
+# ---------------------------------------------------------------------------
+# ruff
+# ---------------------------------------------------------------------------
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+extend-include = [".claude/hooks/*.py"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "N", "UP", "B", "A", "C4",
+    "DTZ",  # naive datetimes: every timestamp is UTC-aware
+    "T20",  # print outside the hooks: logging is structured
+    "SIM", "ARG", "PTH",
+    "ERA",  # commented-out code: CLAUDE.md forbids it
+    "S",    # bandit security checks
+    "RUF",
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["ledger", "guard_bash", "protect_paths"]
+
+[tool.ruff.lint.per-file-ignores]
+# Tests assert, and start real git/python processes on purpose.
+"tests/**" = ["S101", "S603", "S607"]
+# Hooks talk to Claude Code through stderr, so print() is their interface; they
+# call git through the absolute path that shutil.which resolved, never a shell.
+".claude/hooks/*.py" = ["T201", "S603"]
+
+# ---------------------------------------------------------------------------
+# mypy — strict, everywhere
+# ---------------------------------------------------------------------------
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+warn_unreachable = true
+files = ["src", "tests", ".claude/hooks"]
+mypy_path = ["src", ".claude/hooks"]
+explicit_package_bases = true
+enable_error_code = ["ignore-without-code", "redundant-expr", "truthy-bool"]
+
+# ---------------------------------------------------------------------------
+# pytest + coverage
+# ---------------------------------------------------------------------------
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src", ".claude/hooks"]
+addopts = [
+    "--strict-markers",
+    "--cov=ledger",
+    "--cov=guard_bash",
+    "--cov=protect_paths",
+    "--cov-branch",
+    "--cov-report=term-missing",
+    # Money code and the guards are safety-critical: 100%, not "high".
+    "--cov-fail-under=100",
+]
+
+[tool.coverage.report]
+exclude_also = ['if __name__ == "__main__":']

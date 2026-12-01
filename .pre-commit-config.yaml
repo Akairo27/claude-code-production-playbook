@@ -1,0 +1,40 @@
+# Fast local feedback. CI re-runs every one of these; nothing here replaces
+# the build. Revisions are exact, never a floating tag.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      # Main is never written to directly (CLAUDE.md section 5). This is the
+      # second of three guards: GitHub branch protection, this hook, and
+      # .claude/hooks/guard_bash.py.
+      - id: no-commit-to-branch
+        args: [--branch, main]
+      - id: check-merge-conflict
+      - id: check-added-large-files
+      - id: check-yaml
+      - id: check-toml
+      - id: check-json
+      - id: detect-private-key
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.16.3
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+      - id: ruff-format
+
+  - repo: https://github.com/pre-commit/mirrors-mypy
+    rev: v2.3.1
+    hooks:
+      - id: mypy
+        # mypy takes its file set from pyproject.toml; passing staged file
+        # names would check them out of package context.
+        pass_filenames: false
+        additional_dependencies: ["pytest==9.1.1"]
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks

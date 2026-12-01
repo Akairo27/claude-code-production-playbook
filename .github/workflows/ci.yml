@@ -1,0 +1,81 @@
+name: CI
+
+# Every gate that blocks a merge runs here. A red build is authoritative:
+# fix the cause, never the threshold.
+#
+# Each gate is its own step and runs even when an earlier one failed
+# (`!cancelled()`), so one red gate never hides another. The job is red if
+# any step is.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  UV_VERSION: "0.12.5"
+  GITLEAKS_VERSION: "8.30.1"
+  # sha256 of gitleaks_8.30.1_linux_x64.tar.gz, from the release checksums
+  # file. A download that does not match is refused, not run.
+  GITLEAKS_SHA256: "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+
+# Third-party actions are pinned to a commit SHA, not a tag: a tag can be
+# moved to point at different code after it was reviewed.
+jobs:
+  gates:
+    name: gates
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # gitleaks scans the whole history, not only the tip.
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        id: gitleaks
+        run: |
+          curl -sSfL -o gitleaks.tar.gz \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  gitleaks.tar.gz" | sha256sum -c -
+          tar -xzf gitleaks.tar.gz gitleaks
+
+      - name: Secret scan (full history)
+        if: ${{ !cancelled() && steps.gitleaks.outcome == 'success' }}
+        run: ./gitleaks git . --redact --verbose
+
+      - uses: astral-sh/setup-uv@20cfd1bf945f4377ade1205e4dbc17946fc9a30d # v10.0.1
+        id: uv
+        if: ${{ !cancelled() }}
+        with:
+          version: ${{ env.UV_VERSION }}
+
+      - name: Install locked dependencies
+        id: sync
+        if: ${{ !cancelled() && steps.uv.outcome == 'success' }}
+        run: uv sync --frozen
+
+      - name: ruff lint
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run ruff check --output-format=github .
+
+      - name: ruff format
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run ruff format --check .
+
+      - name: mypy (strict)
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run mypy
+
+      - name: pytest (100% coverage on money code and guards)
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run pytest
+
+      - name: pip-audit
+        if: ${{ !cancelled() && steps.sync.outcome == 'success' }}
+        run: uv run pip-audit
